@@ -1,4 +1,4 @@
-const CACHE_NAME = 'adubacao-cafe-2027-v1';
+const CACHE_NAME = 'adubacao-cafe-2027-v2';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();

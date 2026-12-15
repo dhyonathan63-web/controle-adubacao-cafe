@@ -11,6 +11,7 @@ import {
   Tractor,
   ArrowRight,
   Trash2,
+  Download,
 } from 'lucide-react';
 import {
   type AplicacaoRecord,
@@ -32,6 +33,7 @@ import { InsumoTabView } from './components/InsumoTabView';
 import { AplicacaoModal, type NextCargaPrefill } from './components/AplicacaoModal';
 import { FinalizarCargaModal } from './components/FinalizarCargaModal';
 import { SyncExportModal } from './components/SyncExportModal';
+import { InstallAppModal, type BeforeInstallPromptEvent } from './components/InstallAppModal';
 
 export function App() {
   const [records, setRecords] = useState<AplicacaoRecord[]>(() => loadRecords());
@@ -45,9 +47,35 @@ export function App() {
   const [nextPrefill, setNextPrefill] = useState<NextCargaPrefill | null>(null);
   const [finalizingRecord, setFinalizingRecord] = useState<AplicacaoRecord | null>(null);
   const [syncModalOpen, setSyncModalOpen] = useState(false);
+  const [installModalOpen, setInstallModalOpen] = useState(false);
+  const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [isInstalled, setIsInstalled] = useState<boolean>(() =>
+    typeof window !== 'undefined' &&
+    (window.matchMedia('(display-mode: standalone)').matches ||
+      // @ts-expect-error Safari standalone flag
+      window.navigator.standalone === true)
+  );
 
   // Toast
   const [toast, setToast] = useState<string>('');
+
+  useEffect(() => {
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setDeferredPrompt(e as BeforeInstallPromptEvent);
+    };
+    const onInstalled = () => {
+      setIsInstalled(true);
+      setDeferredPrompt(null);
+      showToast('Aplicativo instalado com sucesso!');
+    };
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    window.addEventListener('appinstalled', onInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+      window.removeEventListener('appinstalled', onInstalled);
+    };
+  }, []);
 
   useEffect(() => {
     saveRecords(records);
@@ -245,6 +273,18 @@ export function App() {
           </div>
 
           <div className="flex items-center gap-2">
+            {!isInstalled && (
+              <button
+                type="button"
+                onClick={() => setInstallModalOpen(true)}
+                className="px-2.5 sm:px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs sm:text-sm font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+                title="Instalar no PC, Android ou iPhone"
+              >
+                <Download className="w-4 h-4 text-emerald-300" />
+                <span className="hidden sm:inline">Instalar App</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => setSyncModalOpen(true)}
@@ -440,6 +480,13 @@ export function App() {
         onSyncPending={handleSyncPending}
         onImportRecords={handleImportRecords}
         onClose={() => setSyncModalOpen(false)}
+      />
+
+      <InstallAppModal
+        isOpen={installModalOpen}
+        deferredPrompt={deferredPrompt}
+        onPromptUsed={() => setDeferredPrompt(null)}
+        onClose={() => setInstallModalOpen(false)}
       />
 
       {/* Toast Notification */}
