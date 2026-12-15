@@ -22,6 +22,7 @@ import {
   fmtDateBR,
   fmtInt,
   fmtNum,
+  isFinalizado,
 } from '../utils/calculations';
 
 interface InsumoTabViewProps {
@@ -46,7 +47,7 @@ export const InsumoTabView: React.FC<InsumoTabViewProps> = ({
   const summary = calcularResumoInsumo(records, insumo);
 
   const insumoRecords = records
-    .filter((r) => r.insumo === insumo)
+    .filter((r) => r.insumo === insumo && isFinalizado(r))
     .filter((r) => (setorFilter === 'todos' ? true : r.setor === setorFilter))
     .filter((r) => {
       if (!search.trim()) return true;

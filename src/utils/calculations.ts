@@ -62,11 +62,15 @@ export interface InsumoSummary {
   registros: number;
 }
 
+export function isFinalizado(r: AplicacaoRecord): boolean {
+  return r.status !== 'em_campo';
+}
+
 export function calcularResumoInsumo(
   records: AplicacaoRecord[],
   insumo: InsumoType
 ): InsumoSummary {
-  const filtered = records.filter((r) => r.insumo === insumo);
+  const filtered = records.filter((r) => r.insumo === insumo && isFinalizado(r));
   const totalHa = filtered.reduce((acc, r) => acc + (r.ha || 0), 0);
   const pesoTotal = filtered.reduce((acc, r) => acc + (r.peso || 0), 0);
   const taxaMedia = totalHa > 0 ? pesoTotal / totalHa : 0;
@@ -103,13 +107,14 @@ export interface SetorSummary {
 }
 
 export function calcularResumoPorSetor(records: AplicacaoRecord[]): SetorSummary[] {
+  const finalizados = records.filter(isFinalizado);
   const extraSetores = Array.from(
-    new Set(records.map((r) => r.setor).filter((s) => s && !SETORES_PADRAO.includes(s)))
+    new Set(finalizados.map((r) => r.setor).filter((s) => s && !SETORES_PADRAO.includes(s)))
   );
   const todosSetores = [...SETORES_PADRAO, ...extraSetores];
 
   return todosSetores.map((setor) => {
-    const doSetor = records.filter((r) => r.setor === setor);
+    const doSetor = finalizados.filter((r) => r.setor === setor);
     const superSimplesHa = doSetor
       .filter((r) => r.insumo === 'super_simples')
       .reduce((acc, r) => acc + (r.ha || 0), 0);

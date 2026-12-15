@@ -114,11 +114,12 @@ export const ResumoGeralView: React.FC<ResumoGeralViewProps> = ({
               <Sprout className="w-7 h-7 text-emerald-200" />
             </div>
             <div>
-              <h3 className="text-lg font-bold">Pronto para iniciar a safra Café 2026/2027</h3>
+              <h3 className="text-lg font-bold">Pronto para iniciar a operação com o Hércules</h3>
               <p className="text-sm text-emerald-100 mt-1 max-w-xl">
-                A planilha ainda está zerada. Clique em <strong>Nova Aplicação</strong> para registrar
-                saídas de Super Simples, Composto Orgânico ou Calcário — o app calcula{' '}
-                <strong>KG/HÁ</strong> e <strong>Régua Ideal</strong> automaticamente em campo.
+                <strong>Etapa 1:</strong> Encha o Hércules, passe na balança e clique em{' '}
+                <strong>Nova Carga</strong>. <strong>Etapa 2:</strong> Quando esvaziar na lavoura,
+                informe os hectares feitos e o app calcula na hora qual <strong>Régua</strong> usar
+                na próxima carga.
               </p>
             </div>
           </div>
@@ -128,7 +129,7 @@ export const ResumoGeralView: React.FC<ResumoGeralViewProps> = ({
             className="w-full sm:w-auto px-5 py-3 rounded-xl bg-white text-[#1B4332] font-bold text-sm hover:bg-emerald-50 transition-colors flex items-center justify-center gap-2 shrink-0 cursor-pointer"
           >
             <Plus className="w-4 h-4" />
-            Fazer 1° Lançamento
+            Pesar 1ª Carga
           </button>
         </div>
       )}

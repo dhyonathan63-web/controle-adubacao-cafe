@@ -8,6 +8,9 @@ import {
   Plus,
   FileSpreadsheet,
   CheckCircle2,
+  Tractor,
+  ArrowRight,
+  Trash2,
 } from 'lucide-react';
 import {
   type AplicacaoRecord,
@@ -22,10 +25,12 @@ import {
   saveRecords,
   saveWebhookUrl,
 } from './utils/storage';
+import { fmtInt, fmtNum, isFinalizado } from './utils/calculations';
 import { sendRecordToSheetsWebhook } from './utils/sheetsSync';
 import { ResumoGeralView } from './components/ResumoGeralView';
 import { InsumoTabView } from './components/InsumoTabView';
-import { AplicacaoModal } from './components/AplicacaoModal';
+import { AplicacaoModal, type NextCargaPrefill } from './components/AplicacaoModal';
+import { FinalizarCargaModal } from './components/FinalizarCargaModal';
 import { SyncExportModal } from './components/SyncExportModal';
 
 export function App() {
@@ -37,6 +42,8 @@ export function App() {
   const [modalOpen, setModalOpen] = useState(false);
   const [modalInitialInsumo, setModalInitialInsumo] = useState<InsumoType>('super_simples');
   const [editingRecord, setEditingRecord] = useState<AplicacaoRecord | null>(null);
+  const [nextPrefill, setNextPrefill] = useState<NextCargaPrefill | null>(null);
+  const [finalizingRecord, setFinalizingRecord] = useState<AplicacaoRecord | null>(null);
   const [syncModalOpen, setSyncModalOpen] = useState(false);
 
   // Toast
@@ -50,11 +57,14 @@ export function App() {
     setToast(message);
     setTimeout(() => {
       setToast((curr) => (curr === message ? '' : curr));
-    }, 3200);
+    }, 3500);
   };
+
+  const cargasEmCampo = records.filter((r) => r.status === 'em_campo');
 
   const handleOpenNew = (insumo?: InsumoType) => {
     setEditingRecord(null);
+    setNextPrefill(null);
     const defaultInsumo: InsumoType =
       insumo ?? (activeTab === 'resumo' ? 'super_simples' : activeTab);
     setModalInitialInsumo(defaultInsumo);
@@ -62,9 +72,20 @@ export function App() {
   };
 
   const handleOpenEdit = (record: AplicacaoRecord) => {
+    setNextPrefill(null);
     setEditingRecord(record);
     setModalInitialInsumo(record.insumo);
     setModalOpen(true);
+  };
+
+  const syncSingleRecord = async (rec: AplicacaoRecord) => {
+    if (!webhookUrl || !isFinalizado(rec)) return;
+    const res = await sendRecordToSheetsWebhook(webhookUrl, rec);
+    if (res.ok) {
+      setRecords((prev) =>
+        prev.map((r) => (r.id === rec.id ? { ...r, synced: true } : r))
+      );
+    }
   };
 
   const handleSaveRecord = async (
@@ -88,16 +109,45 @@ export function App() {
 
     setRecords((prev) => [newRecord, ...prev]);
     const cfg = INSUMO_CONFIGS[data.insumo];
-    showToast(`${cfg.shortLabel} salvo (${data.setor})!`);
 
-    // If user configured Google Apps Script webhook, sync automatically
-    if (webhookUrl) {
-      const res = await sendRecordToSheetsWebhook(webhookUrl, newRecord);
-      if (res.ok) {
-        setRecords((prev) =>
-          prev.map((r) => (r.id === newRecord.id ? { ...r, synced: true } : r))
-        );
-      }
+    if (data.status === 'em_campo') {
+      showToast(`Hércules pesado (${fmtInt(data.peso)} kg de ${cfg.shortLabel}) — em campo!`);
+    } else {
+      showToast(`${cfg.shortLabel} salvo (${data.setor})!`);
+      await syncSingleRecord(newRecord);
+    }
+  };
+
+  const handleFinalizeCarga = async (
+    id: string,
+    ha: number,
+    observacao: string,
+    startNextWithRegua?: number
+  ) => {
+    const target = records.find((r) => r.id === id);
+    if (!target) return;
+
+    const updated: AplicacaoRecord = {
+      ...target,
+      ha,
+      observacao,
+      status: 'finalizado',
+    };
+
+    setRecords((prev) => prev.map((r) => (r.id === id ? updated : r)));
+    showToast(`Carga finalizada (${fmtNum(ha, 2)} HÁ)!`);
+    await syncSingleRecord(updated);
+
+    if (startNextWithRegua !== undefined) {
+      setEditingRecord(null);
+      setNextPrefill({
+        insumo: target.insumo,
+        setor: target.setor,
+        regua: startNextWithRegua,
+        programado: target.programado,
+      });
+      setModalInitialInsumo(target.insumo);
+      setModalOpen(true);
     }
   };
 
@@ -106,7 +156,7 @@ export function App() {
     if (!rec) return;
     if (
       window.confirm(
-        `Excluir o lançamento de ${INSUMO_CONFIGS[rec.insumo].label} em "${rec.setor}"?`
+        `Excluir o registro de ${INSUMO_CONFIGS[rec.insumo].label} em "${rec.setor}"?`
       )
     ) {
       setRecords((prev) => prev.filter((r) => r.id !== id));
@@ -121,14 +171,9 @@ export function App() {
 
   const handleSyncPending = async () => {
     if (!webhookUrl) return;
-    const pending = records.filter((r) => !r.synced);
+    const pending = records.filter((r) => isFinalizado(r) && !r.synced);
     for (const rec of pending) {
-      const res = await sendRecordToSheetsWebhook(webhookUrl, rec);
-      if (res.ok) {
-        setRecords((prev) =>
-          prev.map((r) => (r.id === rec.id ? { ...r, synced: true } : r))
-        );
-      }
+      await syncSingleRecord(rec);
     }
   };
 
@@ -141,7 +186,13 @@ export function App() {
     showToast('Backup restaurado!');
   };
 
-  const navItems: { id: TabView; label: string; shortLabel: string; icon: React.ReactNode; count?: number }[] = [
+  const navItems: {
+    id: TabView;
+    label: string;
+    shortLabel: string;
+    icon: React.ReactNode;
+    count?: number;
+  }[] = [
     {
       id: 'resumo',
       label: 'Resumo Geral',
@@ -153,21 +204,21 @@ export function App() {
       label: 'Super Simples',
       shortLabel: 'Super S.',
       icon: <FlaskConical className="w-4 h-4" />,
-      count: records.filter((r) => r.insumo === 'super_simples').length,
+      count: records.filter((r) => r.insumo === 'super_simples' && isFinalizado(r)).length,
     },
     {
       id: 'composto',
       label: 'Composto Orgânico',
       shortLabel: 'Composto',
       icon: <Leaf className="w-4 h-4" />,
-      count: records.filter((r) => r.insumo === 'composto').length,
+      count: records.filter((r) => r.insumo === 'composto' && isFinalizado(r)).length,
     },
     {
       id: 'calcario',
       label: 'Calcário',
       shortLabel: 'Calcário',
       icon: <Mountain className="w-4 h-4" />,
-      count: records.filter((r) => r.insumo === 'calcario').length,
+      count: records.filter((r) => r.insumo === 'calcario' && isFinalizado(r)).length,
     },
   ];
 
@@ -188,7 +239,7 @@ export function App() {
                 Controle de Adubação
               </h1>
               <p className="text-[11px] text-emerald-200 font-medium">
-                Café 2026/2027 · Operação de Campo
+                Café 2026/2027 · Operação Hércules
               </p>
             </div>
           </div>
@@ -210,7 +261,7 @@ export function App() {
               className="px-3.5 sm:px-4 py-2 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-[#102A1F] text-xs sm:text-sm font-extrabold shadow-xs flex items-center gap-1.5 transition-colors cursor-pointer"
             >
               <Plus className="w-4 h-4 stroke-[2.5]" />
-              <span>Nova Aplicação</span>
+              <span>Nova Carga</span>
             </button>
           </div>
         </div>
@@ -246,7 +297,80 @@ export function App() {
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-5 sm:py-6">
+      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-5 sm:py-6 space-y-5">
+        {/* ACTIVE HÉRCULES IN FIELD BANNER (Etapa 1 -> Etapa 2) */}
+        {cargasEmCampo.length > 0 && (
+          <div className="space-y-2.5">
+            {cargasEmCampo.map((carga) => {
+              const cfg = INSUMO_CONFIGS[carga.insumo];
+              const haPrev = carga.programado > 0 ? carga.peso / carga.programado : 0;
+              return (
+                <div
+                  key={carga.id}
+                  className="bg-amber-50 border-2 border-amber-400 rounded-2xl p-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                >
+                  <div className="flex items-start gap-3.5">
+                    <div className="p-2.5 rounded-xl bg-amber-500 text-white shrink-0">
+                      <Tractor className="w-6 h-6" />
+                    </div>
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="inline-flex items-center gap-1 text-[11px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-200 text-amber-950">
+                          Hércules em Campo
+                        </span>
+                        <span
+                          className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${cfg.badgeBg} ${cfg.badgeText}`}
+                        >
+                          {cfg.label}
+                        </span>
+                        <span className="text-xs font-bold text-stone-700">{carga.setor}</span>
+                      </div>
+                      <p className="text-sm font-semibold text-stone-800 mt-1.5">
+                        Peso: <strong className="font-mono-num">{fmtInt(carga.peso)} kg</strong>
+                        {carga.regua > 0 && (
+                          <>
+                            {' · '}Régua: <strong className="font-mono-num">{fmtNum(carga.regua, 1)}</strong>
+                          </>
+                        )}
+                        {carga.programado > 0 && (
+                          <>
+                            {' · '}Meta:{' '}
+                            <strong className="font-mono-num">{fmtInt(carga.programado)} kg/há</strong>
+                          </>
+                        )}
+                        {haPrev > 0 && (
+                          <span className="text-stone-500">
+                            {' '}(prev. {fmtNum(haPrev, 2)} HÁ)
+                          </span>
+                        )}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteRecord(carga.id)}
+                      className="p-2.5 rounded-xl border border-amber-300 text-amber-800 hover:bg-amber-100 cursor-pointer"
+                      title="Cancelar esta carga"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFinalizingRecord(carga)}
+                      className="flex-1 sm:flex-none px-4 py-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-sm shadow-xs flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                    >
+                      <span>Esvaziou → Informar HÁ</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
         {activeTab === 'resumo' ? (
           <ResumoGeralView
             records={records}
@@ -294,13 +418,23 @@ export function App() {
         isOpen={modalOpen}
         initialInsumo={modalInitialInsumo}
         editingRecord={editingRecord}
-        onClose={() => setModalOpen(false)}
+        prefill={nextPrefill}
+        onClose={() => {
+          setModalOpen(false);
+          setNextPrefill(null);
+        }}
         onSave={handleSaveRecord}
+      />
+
+      <FinalizarCargaModal
+        record={finalizingRecord}
+        onClose={() => setFinalizingRecord(null)}
+        onFinalize={handleFinalizeCarga}
       />
 
       <SyncExportModal
         isOpen={syncModalOpen}
-        records={records}
+        records={records.filter(isFinalizado)}
         webhookUrl={webhookUrl}
         onSaveWebhook={handleSaveWebhook}
         onSyncPending={handleSyncPending}

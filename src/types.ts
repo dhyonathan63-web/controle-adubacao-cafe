@@ -2,6 +2,8 @@ export type InsumoType = 'super_simples' | 'composto' | 'calcario';
 
 export type TabView = 'resumo' | InsumoType;
 
+export type CargaStatus = 'em_campo' | 'finalizado';
+
 export interface AplicacaoRecord {
   id: string;
   insumo: InsumoType;
@@ -13,6 +15,7 @@ export interface AplicacaoRecord {
   data: string; // YYYY-MM-DD
   observacao: string;
   createdAt: string;
+  status?: CargaStatus; // undefined treated as 'finalizado' for compatibility
   synced?: boolean;
 }
 

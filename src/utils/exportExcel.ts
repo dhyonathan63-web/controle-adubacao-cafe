@@ -5,6 +5,7 @@ import {
   calcularResumoInsumo,
   calcularResumoPorSetor,
   fmtDateBR,
+  isFinalizado,
 } from './calculations';
 
 /**
@@ -93,7 +94,7 @@ export function exportToExcel(records: AplicacaoRecord[]): void {
 
   for (const insumoId of sheetOrder) {
     const cfg = INSUMO_CONFIGS[insumoId];
-    const items = records.filter((r) => r.insumo === insumoId);
+    const items = records.filter((r) => r.insumo === insumoId && isFinalizado(r));
     const sum = calcularResumoInsumo(records, insumoId);
 
     const rows: (string | number)[][] = [
